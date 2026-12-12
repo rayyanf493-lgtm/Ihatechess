@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Last Letter Finder</title>
+<title>Last Letter Finder (Roblox Ready)</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; margin: 0; padding: 16px; }
   h2 { margin-top: 0; font-size: 1.3rem; }
@@ -15,22 +14,27 @@
   .presets button { padding: 6px 10px; font-size: 14px; background: #374151; }
   #status { font-size: 0.9rem; color: #9ca3af; margin-bottom: 10px; }
   #results { display: flex; flex-wrap: wrap; gap: 8px; }
-  .word { background: #2563eb; padding: 8px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .word { background: #16a34a; padding: 8px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .word.ext { background: #2563eb; }
   .word.used { background: #374151; text-decoration: line-through; opacity: 0.6; }
 </style>
 </head>
 <body>
-  <h2>Last Letter Library</h2>
+  <h2>Last Letter Library (Green = Core, Blue = Extended)</h2>
   <div class="row">
     <input id="start" placeholder="Starts with (e.g. EX)" autocomplete="off">
     <input id="end" placeholder="Ends with (e.g. X)" autocomplete="off">
   </div>
   <div class="row">
+    <select id="mode">
+      <option value="all">Core first + Extended</option>
+      <option value="core">Core list only (Safest)</option>
+    </select>
     <select id="sort">
       <option value="short">Shortest first</option>
       <option value="long">Longest first</option>
     </select>
-    <button onclick="clearUsed()">Reset Used</button>
+    <button onclick="clearUsed()">Reset</button>
   </div>
   <div class="presets">
     <button onclick="setEnd('x')">End -X</button>
@@ -40,23 +44,45 @@
     <button onclick="setEnd('v')">End -V</button>
     <button onclick="setEnd('')">Any End</button>
   </div>
-  <div id="status">Loading 370,000+ words...</div>
+  <div id="status">Loading dictionaries...</div>
   <div id="results"></div>
 
 <script>
-let words = [];
+let entries = [];
 const used = new Set();
 
-const domain = 'raw.githubusercontent' + '.com';
-const path = '/dwyl/english-words/master/words_alpha.txt';
+const base = 'https://raw.githubusercontent' + '.com';
+const coreUrl = base + '/dwyl/english-words/master/words_alpha.txt';
+const extUrls = [
+  base + '/wordnik/wordlist/main/wordlist-20210729.txt',
+  base + '/jesstess/Scrabble/master/scrabble/sowpods.txt'
+];
 
-fetch('https://' + domain + path)
-  .then(r => r.text())
-  .then(text => {
-    words = text.split(/\r?\n/).filter(w => w.length > 1);
-    document.getElementById('status').textContent = `Ready! ${words.length.toLocaleString()} words loaded.`;
-    search();
+Promise.all([
+  fetch(coreUrl).then(r => r.ok ? r.text() : ''),
+  ...extUrls.map(u => fetch(u).then(r => r.ok ? r.text() : '').catch(() => ''))
+]).then(([coreText, ...extTexts]) => {
+  const coreSet = new Set();
+  coreText.split(/\r?\n/).forEach(line => {
+    const w = line.replace(/[^a-zA-Z]/g, '').toLowerCase();
+    if (w.length > 1) coreSet.add(w);
   });
+
+  const extSet = new Set();
+  extTexts.forEach(txt => {
+    txt.split(/\r?\n/).forEach(line => {
+      const w = line.replace(/[^a-zA-Z]/g, '').toLowerCase();
+      if (w.length > 1 && !coreSet.has(w)) extSet.add(w);
+    });
+  });
+
+  entries = [
+    ...Array.from(coreSet).map(w => ({ w, core: true })),
+    ...Array.from(extSet).map(w => ({ w, core: false }))
+  ];
+  document.getElementById('status').textContent = `Ready! ${coreSet.size.toLocaleString()} Core + ${extSet.size.toLocaleString()} Extended words loaded.`;
+  search();
+});
 
 function setEnd(letter) {
   document.getElementById('end').value = letter;
@@ -72,21 +98,30 @@ function search() {
   const s = document.getElementById('start').value.trim().toLowerCase();
   const e = document.getElementById('end').value.trim().toLowerCase();
   const sort = document.getElementById('sort').value;
-  if (!words.length) return;
+  const mode = document.getElementById('mode').value;
+  if (!entries.length) return;
 
-  let matches = words.filter(w => (!s || w.startsWith(s)) && (!e || w.endsWith(e)));
-  matches.sort((a, b) => sort === 'long' ? b.length - a.length : a.length - b.length);
+  let matches = entries.filter(item =>
+    (mode === 'all' || item.core) &&
+    (!s || item.w.startsWith(s)) &&
+    (!e || item.w.endsWith(e))
+  );
+
+  matches.sort((a, b) => {
+    if (a.core !== b.core) return a.core ? -1 : 1;
+    return sort === 'long' ? b.w.length - a.w.length : a.w.length - b.w.length;
+  });
 
   document.getElementById('status').textContent = `Showing top ${Math.min(matches.length, 60)} of ${matches.length.toLocaleString()} matches (tap word to copy):`;
   const box = document.getElementById('results');
   box.innerHTML = '';
-  matches.slice(0, 60).forEach(w => {
+  matches.slice(0, 60).forEach(item => {
     const btn = document.createElement('div');
-    btn.className = 'word' + (used.has(w) ? ' used' : '');
-    btn.textContent = w;
+    btn.className = 'word' + (item.core ? '' : ' ext') + (used.has(item.w) ? ' used' : '');
+    btn.textContent = item.w;
     btn.onclick = () => {
-      navigator.clipboard?.writeText(w);
-      used.add(w);
+      navigator.clipboard?.writeText(item.w);
+      used.add(item.w);
       btn.classList.add('used');
     };
     box.appendChild(btn);
@@ -96,6 +131,7 @@ function search() {
 document.getElementById('start').addEventListener('input', search);
 document.getElementById('end').addEventListener('input', search);
 document.getElementById('sort').addEventListener('change', search);
+document.getElementById('mode').addEventListener('change', search);
 </script>
 </body>
 </html>
