@@ -1,0 +1,101 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Last Letter Finder</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; margin: 0; padding: 16px; }
+  h2 { margin-top: 0; font-size: 1.3rem; }
+  .row { display: flex; gap: 8px; margin-bottom: 10px; }
+  input, select, button { padding: 12px; border-radius: 8px; border: 1px solid #374151; background: #1f2937; color: #fff; font-size: 16px; }
+  input { flex: 1; min-width: 0; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .presets button { padding: 6px 10px; font-size: 14px; background: #374151; }
+  #status { font-size: 0.9rem; color: #9ca3af; margin-bottom: 10px; }
+  #results { display: flex; flex-wrap: wrap; gap: 8px; }
+  .word { background: #2563eb; padding: 8px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .word.used { background: #374151; text-decoration: line-through; opacity: 0.6; }
+</style>
+</head>
+<body>
+  <h2>Last Letter Library</h2>
+  <div class="row">
+    <input id="start" placeholder="Starts with (e.g. EX)" autocomplete="off">
+    <input id="end" placeholder="Ends with (e.g. X)" autocomplete="off">
+  </div>
+  <div class="row">
+    <select id="sort">
+      <option value="short">Shortest first</option>
+      <option value="long">Longest first</option>
+    </select>
+    <button onclick="clearUsed()">Reset Used</button>
+  </div>
+  <div class="presets">
+    <button onclick="setEnd('x')">End -X</button>
+    <button onclick="setEnd('z')">End -Z</button>
+    <button onclick="setEnd('q')">End -Q</button>
+    <button onclick="setEnd('y')">End -Y</button>
+    <button onclick="setEnd('v')">End -V</button>
+    <button onclick="setEnd('')">Any End</button>
+  </div>
+  <div id="status">Loading 370,000+ words...</div>
+  <div id="results"></div>
+
+<script>
+let words = [];
+const used = new Set();
+
+const domain = 'raw.githubusercontent' + '.com';
+const path = '/dwyl/english-words/master/words_alpha.txt';
+
+fetch('https://' + domain + path)
+  .then(r => r.text())
+  .then(text => {
+    words = text.split(/\r?\n/).filter(w => w.length > 1);
+    document.getElementById('status').textContent = `Ready! ${words.length.toLocaleString()} words loaded.`;
+    search();
+  });
+
+function setEnd(letter) {
+  document.getElementById('end').value = letter;
+  search();
+}
+
+function clearUsed() {
+  used.clear();
+  search();
+}
+
+function search() {
+  const s = document.getElementById('start').value.trim().toLowerCase();
+  const e = document.getElementById('end').value.trim().toLowerCase();
+  const sort = document.getElementById('sort').value;
+  if (!words.length) return;
+
+  let matches = words.filter(w => (!s || w.startsWith(s)) && (!e || w.endsWith(e)));
+  matches.sort((a, b) => sort === 'long' ? b.length - a.length : a.length - b.length);
+
+  document.getElementById('status').textContent = `Showing top ${Math.min(matches.length, 60)} of ${matches.length.toLocaleString()} matches (tap word to copy):`;
+  const box = document.getElementById('results');
+  box.innerHTML = '';
+  matches.slice(0, 60).forEach(w => {
+    const btn = document.createElement('div');
+    btn.className = 'word' + (used.has(w) ? ' used' : '');
+    btn.textContent = w;
+    btn.onclick = () => {
+      navigator.clipboard?.writeText(w);
+      used.add(w);
+      btn.classList.add('used');
+    };
+    box.appendChild(btn);
+  });
+}
+
+document.getElementById('start').addEventListener('input', search);
+document.getElementById('end').addEventListener('input', search);
+document.getElementById('sort').addEventListener('change', search);
+</script>
+</body>
+</html>
