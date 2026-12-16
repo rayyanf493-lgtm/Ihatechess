@@ -3,38 +3,44 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Last Letter Finder (Roblox Ready)</title>
+<title>Last Letter Library (Verified + Live Wiktionary)</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; margin: 0; padding: 16px; }
-  h2 { margin-top: 0; font-size: 1.3rem; }
+  h2 { margin-top: 0; font-size: 1.1rem; }
   .row { display: flex; gap: 8px; margin-bottom: 10px; }
   input, select, button { padding: 12px; border-radius: 8px; border: 1px solid #374151; background: #1f2937; color: #fff; font-size: 16px; }
   input { flex: 1; min-width: 0; }
   .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .presets button { padding: 6px 10px; font-size: 14px; background: #374151; }
-  #status { font-size: 0.9rem; color: #9ca3af; margin-bottom: 10px; }
+  #status { font-size: 0.85rem; color: #9ca3af; margin-bottom: 10px; }
   #results { display: flex; flex-wrap: wrap; gap: 8px; }
-  .word { background: #16a34a; padding: 8px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .word { background: #16a34a; padding: 8px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; word-break: break-all; }
   .word.ext { background: #2563eb; }
+  .word.wikt { background: #9333ea; }
+  .word.live { background: #d97706; }
   .word.used { background: #374151; text-decoration: line-through; opacity: 0.6; }
 </style>
 </head>
 <body>
-  <h2>Last Letter Library (Green = Core, Blue = Extended)</h2>
+  <h2>LLL Verified (Green=Core, Blue=Scrabble, Purple=Wiktionary, Gold=Live)</h2>
   <div class="row">
-    <input id="start" placeholder="Starts with (e.g. EX)" autocomplete="off">
-    <input id="end" placeholder="Ends with (e.g. X)" autocomplete="off">
+    <input id="start" placeholder="Starts with (e.g. NDU or KPA)" autocomplete="off">
+    <input id="end" placeholder="Ends with (e.g. JJI or ASTA)" autocomplete="off">
   </div>
   <div class="row">
     <select id="mode">
-      <option value="all">Core first + Extended</option>
-      <option value="core">Core list only (Safest)</option>
+      <option value="all">All Verified Lists</option>
+      <option value="safe">Green + Blue Only (Highest Hit Rate)</option>
+      <option value="core">Green Core Only</option>
     </select>
     <select id="sort">
       <option value="short">Shortest first</option>
       <option value="long">Longest first</option>
     </select>
     <button onclick="clearUsed()">Reset</button>
+  </div>
+  <div class="row">
+    <button onclick="liveWiktionary()" style="flex:1; background:#d97706; font-weight:600;">Search Live Wiktionary API (For Rare Traps)</button>
   </div>
   <div class="presets">
     <button onclick="setEnd('x')">End -X</button>
@@ -44,45 +50,93 @@
     <button onclick="setEnd('v')">End -V</button>
     <button onclick="setEnd('')">Any End</button>
   </div>
-  <div id="status">Loading dictionaries...</div>
+  <div id="status">Loading verified dictionaries...</div>
   <div id="results"></div>
 
 <script>
 let entries = [];
 const used = new Set();
 
-const base = 'https://raw.githubusercontent' + '.com';
-const coreUrl = base + '/dwyl/english-words/master/words_alpha.txt';
-const extUrls = [
-  base + '/wordnik/wordlist/main/wordlist-20210729.txt',
-  base + '/jesstess/Scrabble/master/scrabble/sowpods.txt'
-];
+const valid2 = new Set([
+  'aa','ab','ad','ae','ag','ah','ai','al','am','an','ar','as','at','aw','ax','ay',
+  'ba','be','bi','bo','by','ch','da','de','di','do','ea','ed','ee','ef','eh','el',
+  'em','en','er','es','et','ew','ex','fa','fe','fy','gi','go','gu','ha','he','hi',
+  'hm','ho','id','if','in','io','is','it','ja','jo','ka','ki','ko','ky','la','li',
+  'lo','ma','me','mi','mm','mo','mu','my','na','ne','no','nu','ny','ob','od','oe',
+  'of','oh','oi','ok','om','on','oo','op','or','os','ou','ow','ox','oy','pa','pe',
+  'pi','po','qi','re','sh','si','so','st','ta','te','ti','to','ug','uh','um','un',
+  'up','ur','us','ut','we','wo','xi','xu','ya','ye','yo','yu','za','ze','zo'
+]);
+
+const blocked = new Set(['ipad', 'iphone', 'roblox', 'google', 'youtube', 'tiktok']);
+
+function clean(raw) {
+  const s = String(raw).trim().replace(/[^a-zA-Z]/g, '').toLowerCase();
+  if (s.length < 2 || blocked.has(s)) return '';
+  if (s.length === 2 && !valid2.has(s)) return '';
+  return s;
+}
+
+const gh = 'https://raw.githubusercontent' + '.com';
+const coreUrl = gh + '/dwyl/english-words/master/words_alpha.txt';
+const scrabUrl = gh + '/jesstess/Scrabble/master/scrabble/sowpods.txt';
+const wordnikUrl = gh + '/wordnik/wordlist/main/wordlist-20210729.txt';
+const wiktUrl = 'https://jsdelivr.net';
 
 Promise.all([
-  fetch(coreUrl).then(r => r.ok ? r.text() : ''),
-  ...extUrls.map(u => fetch(u).then(r => r.ok ? r.text() : '').catch(() => ''))
-]).then(([coreText, ...extTexts]) => {
+  fetch(coreUrl).then(r => r.ok ? r.text() : '').catch(() => ''),
+  fetch(scrabUrl).then(r => r.ok ? r.text() : '').catch(() => ''),
+  fetch(wordnikUrl).then(r => r.ok ? r.text() : '').catch(() => ''),
+  fetch(wiktUrl).then(r => r.ok ? r.json() : []).catch(() => [])
+]).then(([coreText, scrabText, wordnikText, wiktArr]) => {
   const coreSet = new Set();
-  coreText.split(/\r?\n/).forEach(line => {
-    const w = line.replace(/[^a-zA-Z]/g, '').toLowerCase();
-    if (w.length > 1) coreSet.add(w);
-  });
+  coreText.split(/\r?\n/).forEach(l => { const w = clean(l); if (w) coreSet.add(w); });
 
   const extSet = new Set();
-  extTexts.forEach(txt => {
-    txt.split(/\r?\n/).forEach(line => {
-      const w = line.replace(/[^a-zA-Z]/g, '').toLowerCase();
-      if (w.length > 1 && !coreSet.has(w)) extSet.add(w);
-    });
-  });
+  scrabText.split(/\r?\n/).forEach(l => { const w = clean(l); if (w && !coreSet.has(w)) extSet.add(w); });
+
+  const wiktSet = new Set();
+  wordnikText.split(/\r?\n/).forEach(l => { const w = clean(l); if (w && !coreSet.has(w) && !extSet.has(w)) wiktSet.add(w); });
+  if (Array.isArray(wiktArr)) {
+    wiktArr.forEach(item => { const w = clean(item); if (w && !coreSet.has(w) && !extSet.has(w)) wiktSet.add(w); });
+  }
 
   entries = [
-    ...Array.from(coreSet).map(w => ({ w, core: true })),
-    ...Array.from(extSet).map(w => ({ w, core: false }))
+    ...Array.from(coreSet).map(w => ({ w, tier: 1 })),
+    ...Array.from(extSet).map(w => ({ w, tier: 2 })),
+    ...Array.from(wiktSet).map(w => ({ w, tier: 3 }))
   ];
-  document.getElementById('status').textContent = `Ready! ${coreSet.size.toLocaleString()} Core + ${extSet.size.toLocaleString()} Extended words loaded.`;
+  document.getElementById('status').textContent = `Loaded: ${coreSet.size.toLocaleString()} Core + ${extSet.size.toLocaleString()} Scrabble + ${wiktSet.size.toLocaleString()} Wiktionary = ${entries.length.toLocaleString()} real words.`;
   search();
 });
+
+async function liveWiktionary() {
+  const s = document.getElementById('start').value.trim().toLowerCase();
+  const e = document.getElementById('end').value.trim().toLowerCase();
+  if (!s && !e) return;
+  document.getElementById('status').textContent = 'Querying live Wiktionary database...';
+  try {
+    const query = s ? `prefix=${encodeURIComponent(s)}` : `search=${encodeURIComponent(e)}`;
+    const url = `https://wiktionary.org{s ? 'prefix=' + encodeURIComponent(s) : 'from=' + encodeURIComponent(e)}&aplimit=100&format=json&origin=*`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const pages = data?.query?.allpages || [];
+    let added = 0;
+    pages.forEach(p => {
+      if (/^[a-zA-Z]+$/.test(p.title)) {
+        const w = clean(p.title);
+        if (w && !entries.some(item => item.w === w)) {
+          entries.push({ w, tier: 4 });
+          added++;
+        }
+      }
+    });
+    document.getElementById('status').textContent = `Live Wiktionary added ${added} new words!`;
+    search();
+  } catch (err) {
+    document.getElementById('status').textContent = 'Live Wiktionary lookup failed—check connection.';
+  }
+}
 
 function setEnd(letter) {
   document.getElementById('end').value = letter;
@@ -102,13 +156,13 @@ function search() {
   if (!entries.length) return;
 
   let matches = entries.filter(item =>
-    (mode === 'all' || item.core) &&
+    (mode === 'all' || (mode === 'safe' && item.tier <= 2) || (mode === 'core' && item.tier === 1)) &&
     (!s || item.w.startsWith(s)) &&
     (!e || item.w.endsWith(e))
   );
 
   matches.sort((a, b) => {
-    if (a.core !== b.core) return a.core ? -1 : 1;
+    if (a.tier !== b.tier) return a.tier - b.tier;
     return sort === 'long' ? b.w.length - a.w.length : a.w.length - b.w.length;
   });
 
@@ -117,7 +171,8 @@ function search() {
   box.innerHTML = '';
   matches.slice(0, 60).forEach(item => {
     const btn = document.createElement('div');
-    btn.className = 'word' + (item.core ? '' : ' ext') + (used.has(item.w) ? ' used' : '');
+    const cls = item.tier === 1 ? '' : (item.tier === 2 ? ' ext' : (item.tier === 3 ? ' wikt' : ' live'));
+    btn.className = 'word' + cls + (used.has(item.w) ? ' used' : '');
     btn.textContent = item.w;
     btn.onclick = () => {
       navigator.clipboard?.writeText(item.w);
