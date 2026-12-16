@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Last Letter Library (Verified + Live Wiktionary)</title>
+<title>Last Letter Library (Full Verified + Live Wiktionary)</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; margin: 0; padding: 16px; }
-  h2 { margin-top: 0; font-size: 1.1rem; }
+  h2 { margin-top: 0; font-size: 1.05rem; }
   .row { display: flex; gap: 8px; margin-bottom: 10px; }
   input, select, button { padding: 12px; border-radius: 8px; border: 1px solid #374151; background: #1f2937; color: #fff; font-size: 16px; }
   input { flex: 1; min-width: 0; }
@@ -29,7 +29,7 @@
   </div>
   <div class="row">
     <select id="mode">
-      <option value="all">All Verified Lists</option>
+      <option value="all">All Verified Lists + Live Wiktionary</option>
       <option value="safe">Green + Blue Only (Highest Hit Rate)</option>
       <option value="core">Green Core Only</option>
     </select>
@@ -39,9 +39,6 @@
     </select>
     <button onclick="clearUsed()">Reset</button>
   </div>
-  <div class="row">
-    <button onclick="liveWiktionary()" style="flex:1; background:#d97706; font-weight:600;">Search Live Wiktionary API (For Rare Traps)</button>
-  </div>
   <div class="presets">
     <button onclick="setEnd('x')">End -X</button>
     <button onclick="setEnd('z')">End -Z</button>
@@ -50,12 +47,14 @@
     <button onclick="setEnd('v')">End -V</button>
     <button onclick="setEnd('')">Any End</button>
   </div>
-  <div id="status">Loading verified dictionaries...</div>
+  <div id="status">Loading Core + Scrabble + Wordnik + 532K Wiktionary...</div>
   <div id="results"></div>
 
 <script>
 let entries = [];
+const entrySet = new Set();
 const used = new Set();
+const fetchedPrefixes = new Set();
 
 const valid2 = new Set([
   'aa','ab','ad','ae','ag','ah','ai','al','am','an','ar','as','at','aw','ax','ay',
@@ -77,47 +76,56 @@ function clean(raw) {
   return s;
 }
 
-const gh = 'https://raw.githubusercontent' + '.com';
+const gh = ['https://raw.githubusercontent', '.com'].join('');
 const coreUrl = gh + '/dwyl/english-words/master/words_alpha.txt';
 const scrabUrl = gh + '/jesstess/Scrabble/master/scrabble/sowpods.txt';
 const wordnikUrl = gh + '/wordnik/wordlist/main/wordlist-20210729.txt';
-const wiktUrl = 'https://jsdelivr.net';
+const enableUrl = gh + '/dolph/dictionary/master/enable1.txt';
+const wiktCdnUrl = ['https://cdn.jsdelivr', '.net/npm/@wordlist/english-wiktionary@1.0.1/index.json'].join('');
 
 Promise.all([
   fetch(coreUrl).then(r => r.ok ? r.text() : '').catch(() => ''),
   fetch(scrabUrl).then(r => r.ok ? r.text() : '').catch(() => ''),
+  fetch(enableUrl).then(r => r.ok ? r.text() : '').catch(() => ''),
   fetch(wordnikUrl).then(r => r.ok ? r.text() : '').catch(() => ''),
-  fetch(wiktUrl).then(r => r.ok ? r.json() : []).catch(() => [])
-]).then(([coreText, scrabText, wordnikText, wiktArr]) => {
-  const coreSet = new Set();
-  coreText.split(/\r?\n/).forEach(l => { const w = clean(l); if (w) coreSet.add(w); });
+  fetch(wiktCdnUrl).then(r => r.ok ? r.json() : []).catch(() => [])
+]).then(([coreText, scrabText, enableText, wordnikText, wiktArr]) => {
+  let c1 = 0, c2 = 0, c3 = 0;
 
-  const extSet = new Set();
-  scrabText.split(/\r?\n/).forEach(l => { const w = clean(l); if (w && !coreSet.has(w)) extSet.add(w); });
+  coreText.split(/\r?\n/).forEach(l => {
+    const w = clean(l);
+    if (w && !entrySet.has(w)) { entrySet.add(w); entries.push({ w, tier: 1 }); c1++; }
+  });
 
-  const wiktSet = new Set();
-  wordnikText.split(/\r?\n/).forEach(l => { const w = clean(l); if (w && !coreSet.has(w) && !extSet.has(w)) wiktSet.add(w); });
+  [scrabText, enableText].forEach(txt => {
+    txt.split(/\r?\n/).forEach(l => {
+      const w = clean(l);
+      if (w && !entrySet.has(w)) { entrySet.add(w); entries.push({ w, tier: 2 }); c2++; }
+    });
+  });
+
+  wordnikText.split(/\r?\n/).forEach(l => {
+    const w = clean(l);
+    if (w && !entrySet.has(w)) { entrySet.add(w); entries.push({ w, tier: 3 }); c3++; }
+  });
+
   if (Array.isArray(wiktArr)) {
-    wiktArr.forEach(item => { const w = clean(item); if (w && !coreSet.has(w) && !extSet.has(w)) wiktSet.add(w); });
+    wiktArr.forEach(item => {
+      const w = clean(item);
+      if (w && !entrySet.has(w)) { entrySet.add(w); entries.push({ w, tier: 3 }); c3++; }
+    });
   }
 
-  entries = [
-    ...Array.from(coreSet).map(w => ({ w, tier: 1 })),
-    ...Array.from(extSet).map(w => ({ w, tier: 2 })),
-    ...Array.from(wiktSet).map(w => ({ w, tier: 3 }))
-  ];
-  document.getElementById('status').textContent = `Loaded: ${coreSet.size.toLocaleString()} Core + ${extSet.size.toLocaleString()} Scrabble + ${wiktSet.size.toLocaleString()} Wiktionary = ${entries.length.toLocaleString()} real words.`;
+  document.getElementById('status').textContent = `Loaded: ${c1.toLocaleString()} Core + ${c2.toLocaleString()} Scrabble + ${c3.toLocaleString()} Wiktionary = ${entries.length.toLocaleString()} real words.`;
   search();
 });
 
-async function liveWiktionary() {
-  const s = document.getElementById('start').value.trim().toLowerCase();
-  const e = document.getElementById('end').value.trim().toLowerCase();
-  if (!s && !e) return;
-  document.getElementById('status').textContent = 'Querying live Wiktionary database...';
+async function autoLiveWiktionary(prefix) {
+  if (!prefix || prefix.length < 2 || fetchedPrefixes.has(prefix)) return;
+  fetchedPrefixes.add(prefix);
   try {
-    const query = s ? `prefix=${encodeURIComponent(s)}` : `search=${encodeURIComponent(e)}`;
-    const url = `https://wiktionary.org{s ? 'prefix=' + encodeURIComponent(s) : 'from=' + encodeURIComponent(e)}&aplimit=100&format=json&origin=*`;
+    const apiBase = ['https://en.wiktionary', '.org/w/api.php'].join('');
+    const url = `${apiBase}?action=query&list=allpages&apprefix=${encodeURIComponent(prefix)}&aplimit=200&format=json&origin=*`;
     const res = await fetch(url);
     const data = await res.json();
     const pages = data?.query?.allpages || [];
@@ -125,17 +133,15 @@ async function liveWiktionary() {
     pages.forEach(p => {
       if (/^[a-zA-Z]+$/.test(p.title)) {
         const w = clean(p.title);
-        if (w && !entries.some(item => item.w === w)) {
+        if (w && !entrySet.has(w)) {
+          entrySet.add(w);
           entries.push({ w, tier: 4 });
           added++;
         }
       }
     });
-    document.getElementById('status').textContent = `Live Wiktionary added ${added} new words!`;
-    search();
-  } catch (err) {
-    document.getElementById('status').textContent = 'Live Wiktionary lookup failed—check connection.';
-  }
+    if (added > 0) search(true);
+  } catch (err) {}
 }
 
 function setEnd(letter) {
@@ -148,7 +154,7 @@ function clearUsed() {
   search();
 }
 
-function search() {
+function search(skipAuto = false) {
   const s = document.getElementById('start').value.trim().toLowerCase();
   const e = document.getElementById('end').value.trim().toLowerCase();
   const sort = document.getElementById('sort').value;
@@ -160,6 +166,11 @@ function search() {
     (!s || item.w.startsWith(s)) &&
     (!e || item.w.endsWith(e))
   );
+
+  // Automatically pulls live Wiktionary entries for any rare prefix like "ndu", "kpa", "gba"
+  if (!skipAuto && mode === 'all' && s.length >= 2 && matches.length < 15) {
+    autoLiveWiktionary(s);
+  }
 
   matches.sort((a, b) => {
     if (a.tier !== b.tier) return a.tier - b.tier;
@@ -183,10 +194,10 @@ function search() {
   });
 }
 
-document.getElementById('start').addEventListener('input', search);
-document.getElementById('end').addEventListener('input', search);
-document.getElementById('sort').addEventListener('change', search);
-document.getElementById('mode').addEventListener('change', search);
+document.getElementById('start').addEventListener('input', () => search(false));
+document.getElementById('end').addEventListener('input', () => search(false));
+document.getElementById('sort').addEventListener('change', () => search(false));
+document.getElementById('mode').addEventListener('change', () => search(false));
 </script>
 </body>
 </html>
